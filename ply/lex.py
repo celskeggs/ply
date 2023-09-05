@@ -514,7 +514,9 @@ def _form_master_re(relist, reflags, ldict, toknames):
                     lexindexfunc[i] = (None, toknames[f])
 
         return [(lexre, lexindexfunc)], [regex], [lexindexnames]
-    except Exception:
+    except re.error:
+        if (len(relist) == 1):
+            raise RuntimeError("Failure to compile expression " + relist[0])
         m = int(len(relist)/2)
         if m == 0:
             m = 1
@@ -758,14 +760,20 @@ class LexerReflect(object):
                     continue
 
                 try:
-                    c = re.compile('(?P<%s>%s)' % (fname, _get_regex(f)), self.reflags)
+                    fregex = _get_regex(f)
+                    pattern = '(?P<%s>%s)'
+                    while(flags := re.match("^\(\?[aiLmsux]+\)", fregex)):
+                        flags = flags.group(0)
+                        fregex = fregex[len(flags):]
+                        pattern = flags + pattern
+                    c = re.compile(pattern % (fname, fregex), self.reflags)
                     if c.match(''):
                         self.log.error("%s:%d: Regular expression for rule '%s' matches empty string", file, line, f.__name__)
                         self.error = True
                 except re.error as e:
                     self.log.error("%s:%d: Invalid regular expression for rule '%s'. %s", file, line, f.__name__, e)
-                    if '#' in _get_regex(f):
-                        self.log.error("%s:%d. Make sure '#' in rule '%s' is escaped with '\\#'", file, line, f.__name__)
+                    if '#' in fregex:
+                        self.log.error("%s:%d. Make sure '#' in rule %r is escaped with '\\#'", file, line, f.__name__)
                     self.error = True
 
             # Validate all rules defined by strings
@@ -949,9 +957,13 @@ def lex(module=None, object=None, debug=False, optimize=False, lextab='lextab',
 
         # Add rules defined by functions first
         for fname, f in linfo.funcsym[state]:
-            line = f.__code__.co_firstlineno
-            file = f.__code__.co_filename
-            regex_list.append('(?P<%s>%s)' % (fname, _get_regex(f)))
+            fregex = _get_regex(f)
+            pattern = '(?P<%s>%s)'
+            while(flags := re.match("^\(\?[aiLmsux]+\)", fregex)):
+                flags = flags.group(0)
+                fregex = fregex[len(flags):]
+                pattern = flags + pattern
+            regex_list.append(pattern % (fname, fregex))
             if debug:
                 debuglog.info("lex: Adding rule %s -> '%s' (state '%s')", fname, _get_regex(f), state)
 
